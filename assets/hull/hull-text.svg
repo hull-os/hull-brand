@@ -15,7 +15,7 @@
    version="1.1"
    id="svg8"
    inkscape:version="0.92.4 (5da689c313, 2019-01-14)"
-   sodipodi:docname="vessel-text.svg">
+   sodipodi:docname="hull-text.svg">
   <defs
      id="defs2">
     <font
@@ -98,7 +98,7 @@
              id="tspan825"
              x="135.16028"
              y="251.61443"
-             style="font-style:normal;font-variant:normal;font-weight:600;font-stretch:normal;font-size:26.00113487px;font-family:'Segoe UI';-inkscape-font-specification:'Segoe UI, Semi-Bold';font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-feature-settings:normal;text-align:start;writing-mode:lr-tb;text-anchor:start;stroke-width:0.65002704">Vessel</tspan></text>
+             style="font-style:normal;font-variant:normal;font-weight:600;font-stretch:normal;font-size:26.00113487px;font-family:'Segoe UI';-inkscape-font-specification:'Segoe UI, Semi-Bold';font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-feature-settings:normal;text-align:start;writing-mode:lr-tb;text-anchor:start;stroke-width:0.65002704">Hull</tspan></text>
       </g>
     </g>
   </g>

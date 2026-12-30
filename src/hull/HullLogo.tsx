@@ -1,12 +1,12 @@
-/** The Vessel logo (a trine), still (no rune ring, no eye). Draws in currentColor. */
+/** The Hull logo (a trine), still (no rune ring, no eye). Draws in currentColor. */
 import * as React from "react";
 
-export type VesselLogoProps = React.SVGProps<SVGSVGElement>;
+export type HullLogoProps = React.SVGProps<SVGSVGElement>;
 
-export default function VesselLogo({
+export default function HullLogo({
   className,
   ...props
-}: VesselLogoProps) {
+}: HullLogoProps) {
   return (
     <svg
       viewBox="0 0 210 210"

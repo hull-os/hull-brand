@@ -1,15 +1,15 @@
-# @chris/brand: the Vessel logo
+# @chris/brand: the Hull logo
 
 The logo of this system. It ships with the system. It stays out of `@chris/ui`
 and `design-system`, which remain general and unbranded: they take the logo as an input.
 
 | Export | What |
 |---|---|
-| `VesselAnimation` | The Vessel logo (a trine), animated (gsap): the rune ring and its rider turn once every 50 s; `state="pyramid-eye-open"` opens an eye in the centre. `currentColor`. |
-| `VesselLogo` | The Vessel logo (a trine), still. `currentColor`. |
-| `assets/vessel/*` | `vessel.svg`, `vessel-text.svg`, `vessel-black.png`, `vessel-white.png` |
+| `HullAnimation` | The Hull logo (a trine), animated (gsap): the rune ring and its rider turn once every 50 s; `state="pyramid-eye-open"` opens an eye in the centre. `currentColor`. |
+| `HullLogo` | The Hull logo (a trine), still. `currentColor`. |
+| `assets/hull/*` | `hull.svg`, `hull-text.svg`, `hull-black.png`, `hull-white.png` |
 
-The wordmark SVG (`vessel-text.svg`) reads "Vessel".
+The wordmark SVG (`hull-text.svg`) reads "Hull".
 
 ## Using it
 Source package (TypeScript, like `@chris/ui`); peer deps `react`, `gsap`.

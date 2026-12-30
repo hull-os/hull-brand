@@ -1,22 +1,22 @@
 /**
- * The Vessel logo (a trine), animated: the rune ring (cut out of the trine's ring) and its rider turn once every 50 s;
+ * The Hull logo (a trine), animated: the rune ring (cut out of the trine's ring) and its rider turn once every 50 s;
  * state "pyramid-eye-open" opens an eye in the centre (fades/scales in, lids part). Draws in currentColor.
  * Needs gsap.
  */
 import * as React from "react";
 import gsap from "gsap";
 
-export type VesselAnimationState = "default" | "pyramid-eye-open";
+export type HullAnimationState = "default" | "pyramid-eye-open";
 
-export type VesselAnimationProps = React.SVGProps<SVGSVGElement> & {
-  state?: VesselAnimationState;
+export type HullAnimationProps = React.SVGProps<SVGSVGElement> & {
+  state?: HullAnimationState;
 };
 
-export default function VesselAnimation({
+export default function HullAnimation({
   className,
   state = "default",
   ...props
-}: VesselAnimationProps) {
+}: HullAnimationProps) {
   const cutoutRef = React.useRef<SVGGElement | null>(null);
   const headRef = React.useRef<SVGGElement | null>(null);
   const glyphsRef = React.useRef<SVGGElement | null>(null);
