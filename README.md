@@ -5,7 +5,8 @@ and `design-system`, which remain general and unbranded: they take the logo as a
 
 | Export | What |
 |---|---|
-| `HullAnimation` | The Hull logo (a trine), animated (gsap): the rune ring and its rider turn once every 50 s; `state="pyramid-eye-open"` opens an eye in the centre. `currentColor`. |
+| `HullAnimation` | The Hull logo (a trine), animated (gsap): the rune ring and its rider turn once every 50 s; `state="pyramid-eye-open"` opens the Hull eye in the centre (HullEye, clipped to the triangle's opening); `"default"` shows no eye; `blink` (default true). `currentColor`. |
+| `HullEye` | The eye on its own (an SVG `<g>`): fate.energy's blinking wheel eye (ribbon lids, an iris with rays, a pupil that wanders and follows the mouse), `open` to open or close it; hidden while shut. `currentColor`, `sclera` for its white. |
 | `HullLogo` | The Hull logo (a trine), still. `currentColor`. |
 | `assets/hull/*` | `hull.svg`, `hull-text.svg`, `hull-black.png`, `hull-white.png` |
 
