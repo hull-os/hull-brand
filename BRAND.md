@@ -12,7 +12,7 @@ changed version gets its own name.
 
 The code around them (how the logo is animated and rendered, the package itself) is MIT like the rest. The logo's
 design is not: the MIT licence in this repository does not grant rights to the Hull name or to the logo's artwork.
-Copyright © 2026 Kysetopher; all rights in the logo artwork are reserved except as allowed below.
+Copyright © 2026 Kyser AI; all rights in the logo artwork are reserved except as allowed below.
 
 ## Fine without asking
 
