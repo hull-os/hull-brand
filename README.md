@@ -20,3 +20,7 @@ Source package (TypeScript, like `@chris/ui`); peer deps `react`, `gsap`.
 - **Never** import it from `@chris/ui`; an app that wants the brand adds it next to `@chris/ui`.
 
 Note: a private repo protects the source. A logo shown in a hosted web page can still be seen (and saved) by its visitors.
+
+## Licence and brand
+The code is MIT (`LICENSE`). The Hull name and the logo's design are not covered by it: see [BRAND.md](BRAND.md).
+Forks and changed versions use their own name and logo.

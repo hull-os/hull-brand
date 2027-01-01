@@ -1,45 +1,41 @@
 /**
  * The lens ball (design.ts ball "lens"), for HullEye, as a 3D model turned by the gaze (orthographic, viewer on +z).
- *  - LensBall (behind the iris): the back of the socket is a stack of rings round the back point of the socket (the
- *    axis point behind the iris, where a spire would enter). Every ring has the same width, and each ring's outer edge
- *    meets the next ring's inner edge, so the stack is flush. A shared focus moves the whole stack in and out
- *    together, with no distortion. Each ring is cut into wedges that share their boundary points, so it stays whole.
- *    One middle ring is a focus lens: slanted blades that unfocus (blur into ghost copies) as the centre expands, on
- *    the same beat as the plates in front of the iris.
- *  - LensFront (over the iris): three heptagon plates stacked in front of the eye, each swelling and drifting out from
- *    the centre on its own beat.
+ *  - LensBall (behind the iris): a socket round the back point of the eye (the axis point behind the iris). Inside, two
+ *    rings of fine ridges, and a middle ring that is a focus lens of slanted blades. The blades unfocus (blur into ghost
+ *    copies) as the centre expands. Outside the focus lens, a gaiter of levels runs out to the rim of the sphere. Each
+ *    level is a ring, and the levels fold together on one shared motion. The gaze presses them in on the side it looks
+ *    toward, so the far side opens out. The bands between the levels are filled with the page's background (black on
+ *    the dark theme), and the levels are white lines over them.
  * Drawn straight to the DOM each frame (not through React). Centred at 0, in currentColor.
  */
 import * as React from "react";
 
 const FPS = 30;
 const TAU = Math.PI * 2;
-/** the socket's sphere, in units of the ball's radius: large, so the layers fill the centre */
-const SPHERE = 1.7;
+/** the socket's sphere, in units of the ball's radius: large, so the layers fill the centre and the edges */
+const SPHERE = 2.2;
 /** how far the gaze turns the model, at the edge of the ball (radians) */
 const TURN = 0.8;
-/** the stacked rings, each this wide (so they sit flush), the wedges each ring is cut into, and the focus lens ring */
-const LAYERS = 5;
+/** the rings inside the focus lens are BAND wide (in radians from the back point), and grow with the centre */
 const BAND = 0.22;
-/** how far the focus ring grows with the centre's expansion (its neighbours give way a little) */
 const GROW = 0.12;
-const WEDGES = 14;
+/** the focus lens is ring FOCUS_LAYER; the rings before it are the inner ridge rings */
 const FOCUS_LAYER = 2;
 const FOCUS_BLADES = 12;
-/** the fine ridges through each ordinary ring */
+/** the fine ridges through each inner ring */
 const RIDGES = 2;
 const SAMPLES = 180;
+/** the gaiter: how many levels (the bands between them), and how many points round each level */
+const SHEETS = 9;
+const SHEET_SAMPLES = 96;
 
 type V = [number, number, number];
 type Pose = { cy: number; sy: number; cp: number; sp: number };
 
 const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 
-/** a seeded value in [0, 1): the same seed gives the same value every frame */
-const seed = (layer: number, k: number) => {
-  const s = Math.sin(layer * 127.1 + k * 311.7) * 43758.5453;
-  return s - Math.floor(s);
-};
+/** how far the centre has opened, 0 to 1: the focus blades at the back read it */
+const lensExpand = (t: number) => 0.5 + 0.5 * Math.sin(t * 0.9);
 
 /** the model's turn, from where the iris looks */
 function poseOf(gaze: React.RefObject<{ x: number; y: number }>, ballR: number): Pose {
@@ -72,163 +68,110 @@ function polyPath(p: Pose, R: number, pts: V[]) {
   );
 }
 
-/** a point on the sphere, at angle rho from the back point (rho 0 is the back point) and longitude th */
-const backPoint = (rho: number, th: number): V => [Math.sin(rho) * Math.cos(th), Math.sin(rho) * Math.sin(th), -Math.cos(rho)];
+/** a point on the sphere, at angle rho from the back point (rho 0 is the back point) and longitude th, pushed to depth s */
+const backPoint = (rho: number, th: number, s = 1): V => [
+  s * Math.sin(rho) * Math.cos(th),
+  s * Math.sin(rho) * Math.sin(th),
+  -s * Math.cos(rho),
+];
+
+/** the depth of level k: the levels step in and out along the axis, alternately, like the folds of a gaiter */
+const tierDepth = (k: number) => (k % 2 ? 1.05 : 0.95);
 
 export function LensBall({
   ballR,
   gaze,
   live,
+  surface,
 }: {
   /** the ball's radius */
   ballR: number;
   /** where the iris is looking now (set by the eye each frame): the model turns toward it, and the focus follows it */
   gaze: React.RefObject<{ x: number; y: number }>;
   live: boolean;
+  /** the colour of the gaiter's bands: the page's background, so black on the dark theme. The levels are drawn over them */
+  surface: string;
 }) {
   const R = ballR * SPHERE;
-  // per layer, three paths: 0 the even wedges (or the focus blades), 1 the odd wedges (or a ghost of the blades),
-  // 2 the ridges (or the second ghost)
+  // paths, by index: 0..FOCUS_LAYER-1 the inner ridge rings; then the focus lens (centre, two ghosts); then the
+  // gaiter's bands (one per pair of levels); then its level rings
   const refs = React.useRef<(SVGPathElement | null)[]>([]);
-
-  // each layer's opacity, seeded, and its place in the stack (flush: each one starts where the last one ends)
-  const layers = React.useMemo(
-    // high contrast: alternate layers strong and quiet
-    () => Array.from({ length: LAYERS }, (_, L) => ({ opacity: L % 2 ? 0.5 : 0.95 })),
-    [],
-  );
+  const FOCUS_PATH = FOCUS_LAYER;
+  const BAND_PATH = FOCUS_LAYER + 3;
+  const LINE_PATH = BAND_PATH + SHEETS;
 
   React.useEffect(() => {
     const draw = (t: number) => {
       const p = poseOf(gaze, ballR);
       const g = gaze.current ?? { x: 0, y: 0 };
-      // the focus: it hunts on its own, and pulls as the gaze swings away from the centre. The whole stack moves together.
+      // the focus: it hunts on its own, and pulls as the gaze swings away from the centre
       const focus = clamp(0.5 + 0.3 * Math.sin(t * 0.5) + 0.25 * clamp(Math.hypot(g.x, g.y) / ballR, 0, 1), 0, 1);
-      // the centre's expansion: the same beat as the plates in front of the iris
-      const expand = 0.5 + 0.5 * Math.sin(t * 0.9);
+      // the centre's expansion
+      const expand = lensExpand(t);
+      // the boundaries of the rings: shared, so the inner rings sit flush against the focus lens
+      const boundary = (k: number) =>
+        0.1 + BAND * k + 0.035 * focus + GROW * expand * (k === FOCUS_LAYER || k === FOCUS_LAYER + 1 ? 1 : 0.25);
 
-      layers.forEach((l, L) => {
-        // the stack's boundaries are shared: each ring runs from one boundary to the next, so the rings stay flush.
-        // the focus ring's two boundaries grow with the centre; the others give way a little
-        const boundary = (k: number) =>
-          0.1 + BAND * k + 0.035 * focus + GROW * expand * (k === FOCUS_LAYER || k === FOCUS_LAYER + 1 ? 1 : 0.25);
-        const inner = () => boundary(L);
-        const outer = () => boundary(L + 1);
-        const slot = TAU / WEDGES;
-        const r0 = 3 * L;
-
-        if (L === FOCUS_LAYER) {
-          // the focus lens: slanted blades. As the centre expands they slant more and blur into ghost copies
-          const slant = 0.12 + 0.3 * expand;
-          const blur = 0.01 + 0.05 * expand;
-          const bslot = TAU / FOCUS_BLADES;
-          const blades = (off: number) => {
-            let d = "";
-            for (let k = 0; k < FOCUS_BLADES; k++) {
-              const a0 = k * bslot + off;
-              const a1 = a0 + bslot * 0.72;
-              d += polyPath(p, R, [
-                backPoint(inner(), a0 + slant, ),
-                backPoint(outer(), a0),
-                backPoint(outer(), a1),
-                backPoint(inner(), a1 + slant),
-              ]);
-            }
-            return d;
-          };
-          refs.current[r0]?.setAttribute("d", blades(0));
-          refs.current[r0 + 1]?.setAttribute("d", blades(-blur));
-          refs.current[r0 + 2]?.setAttribute("d", blades(blur));
-          return;
-        }
-
-        // the other rings are only a few fine ridges, in the same colour, spaced evenly through the band
+      // the inner ridge rings
+      for (let L = 0; L < FOCUS_LAYER; L++) {
+        const inner = boundary(L);
+        const outer = boundary(L + 1);
         let ridges = "";
         for (let q = 1; q <= RIDGES; q++) {
-          const f = q / (RIDGES + 1);
+          const rho = inner + ((outer - inner) * q) / (RIDGES + 1);
           const ring: V[] = [];
-          for (let k = 0; k < SAMPLES; k++) {
-            const a = (k / SAMPLES) * TAU;
-            ring.push(backPoint(inner() + (outer() - inner()) * f, a));
-          }
+          for (let k = 0; k < SAMPLES; k++) ring.push(backPoint(rho, (k / SAMPLES) * TAU));
           ridges += polyPath(p, R, ring);
         }
-        refs.current[r0]?.setAttribute("d", ridges);
-      });
-    };
-
-    draw(0);
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    if (reduced || !live) return;
-    const t0 = performance.now();
-    let raf = 0;
-    let last = 0;
-    const tick = (now: number) => {
-      raf = requestAnimationFrame(tick);
-      if (now - last < 1000 / FPS || document.hidden) return;
-      last = now;
-      draw((now - t0) / 1000);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [ballR, gaze, live, R, layers]);
-
-  return (
-    <g>
-      {layers.map((l, L) => {
-        if (L === FOCUS_LAYER) {
-          return (
-            <g key={L} opacity={l.opacity}>
-              <path ref={(el) => { refs.current[3 * L] = el; }} fill="currentColor" />
-              <path ref={(el) => { refs.current[3 * L + 1] = el; }} fill="currentColor" opacity={0.3} />
-              <path ref={(el) => { refs.current[3 * L + 2] = el; }} fill="currentColor" opacity={0.3} />
-            </g>
-          );
-        }
-        return (
-          <g key={L}>
-            <path ref={(el) => { refs.current[3 * L] = el; }} fill="none" stroke="currentColor" strokeWidth={ballR * 0.012} />
-          </g>
-        );
-      })}
-    </g>
-  );
-}
-
-/** the iris: three heptagon plates in front of the eye, each swelling and drifting out from the centre */
-export function LensFront({
-  ballR,
-  irisR,
-  gaze,
-  live,
-}: {
-  ballR: number;
-  /** the iris's radius, in eye coordinates */
-  irisR: number;
-  gaze: React.RefObject<{ x: number; y: number }>;
-  live: boolean;
-}) {
-  const R = ballR * SPHERE;
-  const refs = React.useRef<(SVGPathElement | null)[]>([]);
-  const PLATES = 3;
-  const SIDES = 7;
-
-  React.useEffect(() => {
-    const draw = (t: number) => {
-      const p = poseOf(gaze, ballR);
-      for (let k = 0; k < PLATES; k++) {
-        // the plate's size swells and eases back on its own beat, out from the centre
-        const reach = irisR * (0.3 + 0.55 * (0.5 + 0.5 * Math.sin(t * 0.9 - k * 1.3)));
-        const r = reach / R;
-        const z = 0.1 + 0.12 * k;
-        const ang = t * (0.25 + 0.12 * k) * (k % 2 ? -1 : 1);
-        const pts: V[] = [];
-        for (let v = 0; v < SIDES; v++) {
-          const a = ang + (v * TAU) / SIDES;
-          pts.push([r * Math.cos(a), r * Math.sin(a), z]);
-        }
-        refs.current[k]?.setAttribute("d", polyPath(p, R, pts));
+        refs.current[L]?.setAttribute("d", ridges);
       }
+
+      // the focus lens: slanted blades. As the centre expands they slant more and blur into ghost copies
+      const fIn = boundary(FOCUS_LAYER);
+      const fOut = boundary(FOCUS_LAYER + 1);
+      const slant = 0.12 + 0.3 * expand;
+      const blur = 0.01 + 0.05 * expand;
+      const bslot = TAU / FOCUS_BLADES;
+      const blades = (off: number) => {
+        let d = "";
+        for (let k = 0; k < FOCUS_BLADES; k++) {
+          const a0 = k * bslot + off;
+          const a1 = a0 + bslot * 0.72;
+          d += polyPath(p, R, [backPoint(fIn, a0 + slant), backPoint(fOut, a0), backPoint(fOut, a1), backPoint(fIn, a1 + slant)]);
+        }
+        return d;
+      };
+      refs.current[FOCUS_PATH]?.setAttribute("d", blades(0));
+      refs.current[FOCUS_PATH + 1]?.setAttribute("d", blades(-blur));
+      refs.current[FOCUS_PATH + 2]?.setAttribute("d", blades(blur));
+
+      // the gaze: its direction sets where the gaiter presses in, and its distance how far
+      const gazeAng = Math.atan2(g.y, g.x);
+      const gazeAmt = clamp(Math.hypot(g.x, g.y) / ballR, 0, 1);
+      // each level's share of the gaze's push depends on where it sits: toward the look, the levels nearer the pivot
+      // move least and the outer ones most; away from the look, the outer levels move least (they sit outside the eye)
+      const press = (k: number, th: number) => {
+        const c = Math.cos(th - gazeAng);
+        const share = (k + 1) / (SHEETS + 1);
+        return 0.14 * gazeAmt * c * (c >= 0 ? share : 1 - 0.6 * share);
+      };
+      // the levels are spaced evenly in projected radius, out to the rim of the sphere; each is a ring
+      const p0 = Math.sin(fOut);
+      const pStep = (1 - p0) / SHEETS;
+      const levels: V[][] = Array.from({ length: SHEETS + 1 }, (_, j) => {
+        const rho = Math.asin(clamp(p0 + j * pStep, -1, 1));
+        const pts: V[] = [];
+        for (let i = 0; i < SHEET_SAMPLES; i++) {
+          const th = (i / SHEET_SAMPLES) * TAU;
+          // the socket is set in the direction the eye looks: the levels on that side press in, and the far side opens up
+          pts.push(backPoint(rho, th, tierDepth(j) + press(j, th)));
+        }
+        return pts;
+      });
+      const levelD = levels.map((pts) => polyPath(p, R, pts));
+      // each band between two levels is filled; the levels are drawn over the bands as lines
+      for (let j = 0; j < SHEETS; j++) refs.current[BAND_PATH + j]?.setAttribute("d", levelD[j + 1] + levelD[j]);
+      refs.current[LINE_PATH]?.setAttribute("d", levelD.join(""));
     };
 
     draw(0);
@@ -245,21 +188,20 @@ export function LensFront({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [ballR, irisR, gaze, live, R]);
+  }, [ballR, gaze, live, R, FOCUS_PATH, BAND_PATH, LINE_PATH]);
 
   return (
     <g>
-      {Array.from({ length: PLATES }, (_, k) => (
-        <path
-          key={k}
-          ref={(el) => { refs.current[k] = el; }}
-          fill="currentColor"
-          fillOpacity={0.12}
-          stroke="currentColor"
-          strokeWidth={irisR * 0.03}
-          opacity={0.6}
-        />
+      {Array.from({ length: SHEETS }, (_, j) => (
+        <path key={`b${j}`} ref={(el) => { refs.current[BAND_PATH + j] = el; }} fill={surface} fillRule="evenodd" />
       ))}
+      {Array.from({ length: FOCUS_LAYER }, (_, L) => (
+        <path key={`r${L}`} ref={(el) => { refs.current[L] = el; }} fill="none" stroke="currentColor" strokeWidth={ballR * 0.012} />
+      ))}
+      <path ref={(el) => { refs.current[FOCUS_PATH] = el; }} fill="currentColor" />
+      <path ref={(el) => { refs.current[FOCUS_PATH + 1] = el; }} fill="currentColor" opacity={0.3} />
+      <path ref={(el) => { refs.current[FOCUS_PATH + 2] = el; }} fill="currentColor" opacity={0.3} />
+      <path ref={(el) => { refs.current[LINE_PATH] = el; }} fill="none" stroke="currentColor" strokeWidth={ballR * 0.024} />
     </g>
   );
 }

@@ -14,6 +14,7 @@ import HullEye from "./HullEye";
 import { RING_TEXTURES, resolveDesign, type HullDesign, type HullDesignName } from "./design";
 import { RING_HEADS, type RingHead } from "./ringHeads";
 import { GlitchCuts, GlitchSlices, useRingGlitch } from "./ringGlitch";
+import { MATERIALIZE_MS } from "./materialize";
 import { TrineAutomatonCuts, useTrineAutomaton } from "./trineAutomaton";
 
 /** The open space inside the triangle around the eye, 3 units in from the trine and the ring (measured from the
@@ -69,6 +70,8 @@ export type HullAnimationProps = React.SVGProps<SVGSVGElement> & {
   blink?: boolean;
   /** the logo's parts: a named design or a choice of head, texture, deform, trine, eye, iris, ball and lids (design.ts) */
   design?: HullDesignName | Partial<HullDesign>;
+  /** on load: the ring is drawn by the mesh head's lap (the head forms the circle), the trine materializes band by band, then the eye opens and its planks come in (ringGlitch.tsx, HullEye.tsx; needs deform "glitch") */
+  materialize?: boolean;
 };
 
 export default function HullAnimation({
@@ -76,6 +79,7 @@ export default function HullAnimation({
   state = "default",
   blink = true,
   design,
+  materialize = false,
   ...props
 }: HullAnimationProps) {
   const { head, texture, deform, trine, eye, iris, ball, lids, space } = resolveDesign(design);
@@ -87,9 +91,18 @@ export default function HullAnimation({
   const headState = {
     wyrm: RING_HEADS.wyrm.use(head === "wyrm"),
     pattern: RING_HEADS.pattern.use(head === "pattern"),
-    mesh: RING_HEADS.mesh.use(head === "mesh"),
+    mesh: RING_HEADS.mesh.use(head === "mesh", materialize),
   } as Record<string, unknown>;
-  const glitch = useRingGlitch(deform === "glitch");
+  const glitch = useRingGlitch(deform === "glitch", materialize);
+  // on load (materialize): the eye opens once the triangle is in, and its planks come in as it opens
+  const [eyeReady, setEyeReady] = React.useState(
+    () => !materialize || (typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches),
+  );
+  React.useEffect(() => {
+    if (!materialize || eyeReady) return;
+    const t = window.setTimeout(() => setEyeReady(true), MATERIALIZE_MS);
+    return () => window.clearTimeout(t);
+  }, [materialize, eyeReady]);
   const cutoutRef = React.useRef<SVGGElement | null>(null);
   const headRef = React.useRef<SVGGElement | null>(null);
   const glyphsRef = React.useRef<SVGGElement | null>(null);
@@ -200,7 +213,7 @@ export default function HullAnimation({
       </clipPath>
       <g clipPath={`url(#${id}-eye-room)`}>
         {eye === "hull" && (
-          <HullEye open={state === "pyramid-eye-open"} x={105} y={124.5} width={56} blink={blink} room={EYE_ROOM} lids={lids} iris={iris} ball={ball} />
+          <HullEye open={state === "pyramid-eye-open" && eyeReady} x={105} y={124.5} width={56} blink={blink} room={EYE_ROOM} lids={lids} iris={iris} ball={ball} materialize={materialize} />
         )}
       </g>
     </>

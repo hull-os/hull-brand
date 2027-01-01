@@ -17,7 +17,8 @@
  */
 import * as React from "react";
 import { MachineIris } from "./irisMachine";
-import { LensBall, LensFront } from "./ballLens";
+import { LensBall } from "./ballLens";
+import { MATERIALIZE_MS, bandAt, bandPlans } from "./materialize";
 
 export type HullEyeProps = {
   open: boolean;
@@ -42,15 +43,19 @@ export type HullEyeProps = {
   room?: string;
   /** the lids, given a room: "planks" (default, the decking) or "plain" (fills) */
   lids?: "planks" | "plain";
-  /** the iris: "rays" (default) or "machine" (irisMachine.tsx: turning rings, a camera aperture, a sweep) */
+  /** the iris: "rays" (default) or "machine" (irisMachine.tsx: turning rings, a camera aperture) */
   iris?: "rays" | "machine";
   /** the ball round the iris: "plain" (default, the white) or "lens" (ballLens.tsx: see-through layers at different
    * depths, gratings and glass rims sliding over each other as the eye looks about, beating into moiré) */
   ball?: "plain" | "lens";
+  /** the planks come in on the eye's first opening, band by band, each jumping in from the side (planks only) */
+  materialize?: boolean;
 };
 
 const N = 42;
 const RAYS = 18;
+/** the planks' load-in: the room is cut into this many bands */
+const LOAD_BANDS = 20;
 
 const randInt = (min: number, max: number) => Math.floor(min + Math.random() * (max - min + 1));
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -176,6 +181,7 @@ export default function HullEye({
   lids = "planks",
   iris = "rays",
   ball = "plain",
+  materialize = false,
 }: HullEyeProps) {
   const uid = React.useId().replace(/:/g, "");
   const groupRef = React.useRef<SVGGElement | null>(null);
@@ -187,6 +193,9 @@ export default function HullEye({
   /** where the iris is looking now (the lens ball's layers follow it, each by its depth) */
   const gazeRef = React.useRef({ x: 0, y: 0 });
   const placeRef = React.useRef<((k: number) => void) | null>(null);
+  /** the planks' load-in: when it started (null when none is running), and whether it has run (once, on the first opening) */
+  const loadRef = React.useRef<{ t0: number } | null>(null);
+  const loadedRef = React.useRef(false);
 
   const scale = width / 30;
   /** how far the lid surfaces reach (whatever clips the eye cuts them back) */
@@ -278,6 +287,11 @@ export default function HullEye({
     };
 
     if (open) {
+      // the planks' load-in starts with the first opening (not on reduced motion)
+      if (materialize && !reduced && !loadedRef.current) {
+        loadedRef.current = true;
+        loadRef.current = { t0: performance.now() };
+      }
       tween(1, 1, reduced ? 0 : openMs, easeOut).then(() => {
         if (!cancelled && blink && !reduced) schedule();
       });
@@ -291,7 +305,7 @@ export default function HullEye({
       cancelAnimationFrame(raf);
       timers.forEach((t) => window.clearTimeout(t));
     };
-  }, [open, blink, blinkMinMs, blinkMaxMs, blinkDurationMs, doubleBlinkChance, openMs, draw]);
+  }, [open, blink, blinkMinMs, blinkMaxMs, blinkDurationMs, doubleBlinkChance, openMs, draw, materialize]);
 
   // The decking. Each plank drifts along its row and floats a little about its place. Its place is set with the eye
   // open; as the lid closes, the stretch between the room's edge (fixed) and the lid's edge (moving) pulls it along,
@@ -357,10 +371,24 @@ export default function HullEye({
       return [x * scale, y * scale, nz, ax, ay, bx, by];
     };
 
+    // the load-in's bands: the room cut into rows, and each plank in the row its rest place is in
+    const ys = roomPoly.filter((_, i) => i % 2 === 1);
+    const yLo = Math.min(...ys);
+    const yHi = Math.max(...ys);
+    const plans = bandPlans(LOAD_BANDS);
+    const bandOf = planks.planks.map((p) => {
+      const u = ((((p.start % p.L) + p.L) % p.L) - p.L / 2 + p.len / 2);
+      const [, ry] = project(u * cos - p.v * sin, u * sin + p.v * cos);
+      return clamp(Math.floor(((ry - yLo) / Math.max(1e-6, yHi - yLo)) * LOAD_BANDS), 0, LOAD_BANDS - 1);
+    });
     const place = (k: number) => {
       const sec = reduced ? 0 : (performance.now() - t0) / 1000;
       const dt = Math.min(0.1, Math.max(0, sec - lastSec));
       lastSec = sec;
+      // the load-in: how far through it the planks are (1 when none is running)
+      const load = loadRef.current;
+      const pL = load ? Math.min(1, (performance.now() - load.t0) / MATERIALIZE_MS) : 1;
+      if (load && pL >= 1) loadRef.current = null;
       planks.planks.forEach((p, i) => {
         const el = plankRefs.current[i];
         if (!el) return;
@@ -407,6 +435,13 @@ export default function HullEye({
           const m = Math.sin(5.1 * nx + 3.3 * ny + sec * 0.35) + Math.sin(-2.7 * nx + 6.2 * ny - sec * 0.27);
           vis = smooth(c.inside) * smooth((to - from) / (p.len * 0.25)) * (calm + stir * smooth((m + 1.0) / 0.8));
         }
+        // the load-in: a plank waits (hidden) for its band's turn, then jumps in from the side and settles
+        let dxLoad = 0;
+        if (pL < 1) {
+          const s = bandAt(plans[bandOf[i]], pL);
+          if (s.waiting) vis = 0;
+          dxLoad = s.dx;
+        }
         if (!(vis > 0.01) || !isFinite(c.y)) {
           if (!hidden[i]) el.setAttribute("display", "none");
           hidden[i] = true;
@@ -419,7 +454,7 @@ export default function HullEye({
         const h = planks.w * vis;
         el.setAttribute(
           "transform",
-          `matrix(${ax.toFixed(3)} ${ay.toFixed(3)} ${bx.toFixed(3)} ${by.toFixed(3)} ${cx.toFixed(2)} ${c.y.toFixed(2)})`,
+          `matrix(${ax.toFixed(3)} ${ay.toFixed(3)} ${bx.toFixed(3)} ${by.toFixed(3)} ${(cx + dxLoad).toFixed(2)} ${c.y.toFixed(2)})`,
         );
         el.setAttribute("x", from.toFixed(2));
         el.setAttribute("width", (to - from).toFixed(2));
@@ -557,7 +592,7 @@ export default function HullEye({
       {ball !== "lens" && <rect x={-far} y={-far} width={far * 2} height={far * 2} fill={`url(#${uid}-light)`} />}
 
       {ball === "lens" && (
-        <LensBall ballR={ballR} gaze={gazeRef} live={open} />
+        <LensBall ballR={ballR} gaze={gazeRef} live={open} surface={sclera} />
       )}
 
       <g ref={ballRef}>
@@ -582,8 +617,6 @@ export default function HullEye({
         <circle r={irisR} fill="none" stroke="currentColor" strokeWidth={2 * scale + 0.2} />
         <circle r={irisR} fill="none" stroke={sclera} strokeWidth={2 * scale} />
       </g>
-      {/* the lens's front: plates over the iris, moving out from its centre */}
-      {ball === "lens" && <LensFront ballR={ballR} irisR={irisR} gaze={gazeRef} live={open} />}
       <rect x={-far} y={-far} width={far * 2} height={far * 2} fill={`url(#${uid}-ball)`} />
       {/* a glint on the wet front of the ball: it stays with the light, not with the iris (not on the lens) */}
       {ball !== "lens" && <ellipse

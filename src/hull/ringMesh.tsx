@@ -9,6 +9,10 @@
  * and eye), runs one quick lap of the ring like a refresh, leaving a short cut behind it, and sinks back into the mesh.
  * Drawn straight to the DOM each frame (one path), not through React.
  *
+ * On load (`intro`, the hero), the first lap is the load-in: the ring is hidden, and the wyrm's head runs its lap with
+ * the ring coming in behind it, so the head forms the circle (the reveal arc, in the mask). The mesh and the eyes wait
+ * until the head has gone round.
+ *
  * Coordinates are the ring's frame in HullAnimation (centre (105, 125.12), band radius 61.7 to 77.15).
  */
 import * as React from "react";
@@ -17,6 +21,9 @@ const CX = 105;
 const CY = 125.12;
 const IN = 61.7;
 const OUT = 77.15;
+/** the band's middle radius, and the length of that circle: the load-in's reveal arc runs round it */
+const RR = (IN + OUT) / 2;
+const RC = 2 * Math.PI * RR;
 const COLS = 150;
 const ROWS = 6;
 const EYES = 4;
@@ -25,6 +32,8 @@ const FPS = 30;
 /** the wyrm's refresh: how long it lasts (s) and how often (s between) */
 const LAP = { surface: 0.35, run: 0.95, sink: 0.35, every: [9, 22] as const };
 const LAP_LEN = LAP.surface + LAP.run + LAP.sink;
+/** the load-in is the first lap up to where the head has gone round (the sink after it is the mesh's own) */
+const LOAD_END = LAP.surface + LAP.run;
 
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -48,23 +57,33 @@ export type MeshRefs = {
   wyrmCut: React.MutableRefObject<SVGGElement | null>;
   wyrmTrail: React.MutableRefObject<SVGPathElement | null>;
   wyrmEye: React.MutableRefObject<SVGGElement | null>;
+  /** the load-in: the cover that hides the ring while the first lap runs, and the reveal arc the head draws */
+  cover: React.MutableRefObject<SVGRectElement | null>;
+  reveal: React.MutableRefObject<SVGCircleElement | null>;
+  /** whether the load-in is on (decided at render: asked for, and not reduced motion) */
+  intro: boolean;
 };
 
-export function useRingMesh(on: boolean): MeshRefs {
+export function useRingMesh(on: boolean, intro = false): MeshRefs {
   const cut = React.useRef<SVGPathElement | null>(null);
   const eyeCuts = React.useRef<(SVGCircleElement | null)[]>([]);
   const eyes = React.useRef<(SVGGElement | null)[]>([]);
   const wyrmCut = React.useRef<SVGGElement | null>(null);
   const wyrmTrail = React.useRef<SVGPathElement | null>(null);
   const wyrmEye = React.useRef<SVGGElement | null>(null);
+  const cover = React.useRef<SVGRectElement | null>(null);
+  const reveal = React.useRef<SVGCircleElement | null>(null);
+  const loadIn = on && intro && !(typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
   React.useEffect(() => {
     if (!on) return;
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const load = intro && !reduced;
     const px = new Float32Array((COLS + 1) * (ROWS + 1));
     const py = new Float32Array((COLS + 1) * (ROWS + 1));
     // the next lap: when it starts and where on the ring the wyrm surfaces
     const between = () => LAP.every[0] + Math.random() * (LAP.every[1] - LAP.every[0]);
-    let lapAt = 3 + Math.random() * 4;
+    // the load-in's lap starts at once; with no load-in the first lap comes 3–7 s in
+    let lapAt = load ? 0 : 3 + Math.random() * 4;
     let lapFrom = Math.random() * 360;
     const lap = (t: number) => {
       if (t > lapAt + LAP_LEN) {
@@ -72,60 +91,76 @@ export function useRingMesh(on: boolean): MeshRefs {
         lapFrom = Math.random() * 360;
       }
       const u = t - lapAt;
-      if (u < 0) return { q: 0, up: 0, deg: lapFrom, run: 0 };
+      if (u < 0) return { q: 0, up: 0, deg: lapFrom, run: 0, sweep: 0 };
       // q: how much the mesh closes; up: how far the wyrm has surfaced; run: 0..1 round the lap (eased like a spinner)
       const up = smooth(0, LAP.surface, u) * (1 - smooth(LAP.surface + LAP.run, LAP_LEN, u));
       const r = Math.max(0, Math.min(1, (u - LAP.surface) / LAP.run));
       const run = r < 0.5 ? 4 * r * r * r : 1 - (-2 * r + 2) ** 3 / 2;
-      return { q: up, up, deg: lapFrom + 360 * run, run: r };
+      // sweep: how far round the head has gone, in degrees (the load-in's reveal runs with it)
+      return { q: up, up, deg: lapFrom + 360 * run, run: r, sweep: 360 * run };
     };
     const draw = (t: number) => {
       const L = lap(t);
-      // the mesh's points, pushed by the moiré
-      for (let c = 0; c <= COLS; c++)
-        for (let r = 0; r <= ROWS; r++) {
-          const s = r / ROWS;
-          const a0 = (c / COLS) * TAU;
-          const { g1, g2, lobe } = moire(a0, s, t);
-          const a = a0 + (0.012 + 0.03 * lobe) * g1;
-          // the band's edges stay put (ish); its inside writhes
-          const edge = Math.sin(Math.PI * s);
-          const rr = IN + s * (OUT - IN) + (OUT - IN) * (0.04 + 0.2 * edge * lobe) * g2;
-          const i = c * (ROWS + 1) + r;
-          px[i] = CX + Math.cos(a) * rr;
-          py[i] = CY + Math.sin(a) * rr;
-        }
-      // each triangle opens to the size the moiré sets where it sits
-      let d = "";
-      for (let c = 0; c < COLS; c++)
-        for (let r = 0; r < ROWS; r++) {
-          const i00 = c * (ROWS + 1) + r;
-          const i01 = i00 + 1;
-          const i10 = i00 + ROWS + 1;
-          const i11 = i10 + 1;
-          for (const tri of [
-            [i00, i10, i11],
-            [i00, i11, i01],
-          ]) {
-            const a = ((c + 0.5) / COLS) * TAU;
-            const s = (r + (tri[2] === i11 ? 0.35 : 0.65)) / ROWS;
-            const { m, lobe } = moire(a, s, t);
-            const v = m * (0.35 + 0.65 * lobe) + 0.25 * (lobe - 0.5);
-            const k = smooth(0.18, 0.55, v);
-            if (k <= 0.02) continue;
-            const mx = (px[tri[0]] + px[tri[1]] + px[tri[2]]) / 3;
-            const my = (py[tri[0]] + py[tri[1]] + py[tri[2]]) / 3;
-            // while the wyrm is up the mesh closes round it
-            const f = Math.min(1.08, k * 1.1) * (1 - 0.92 * L.q);
-            if (f <= 0.02) continue;
-            d += "M";
-            for (let j = 0; j < 3; j++) {
-              const q = tri[j];
-              d += `${(mx + (px[q] - mx) * f).toFixed(2)} ${(my + (py[q] - my) * f).toFixed(2)}${j < 2 ? "L" : "Z"}`;
+      // the load-in: the ring is hidden (the cover) except the arc the head has gone round (the reveal)
+      const loading = load && t < LOAD_END;
+      cover.current?.setAttribute("display", loading ? "inline" : "none");
+      const rv = reveal.current;
+      if (rv) {
+        if (loading && L.sweep > 0.05) {
+          // the arc starts at the head's rest (the slit at 90°, turned by where the lap started) and runs with the head
+          rv.setAttribute("transform", `rotate(${(90 + lapFrom).toFixed(2)} ${CX} ${CY})`);
+          rv.setAttribute("stroke-dasharray", `${((RC * L.sweep) / 360).toFixed(2)} ${RC.toFixed(2)}`);
+          rv.removeAttribute("display");
+        } else rv.setAttribute("display", "none");
+      }
+      if (loading) cut.current?.setAttribute("d", "");
+      else {
+        // the mesh's points, pushed by the moiré
+        for (let c = 0; c <= COLS; c++)
+          for (let r = 0; r <= ROWS; r++) {
+            const s = r / ROWS;
+            const a0 = (c / COLS) * TAU;
+            const { g1, g2, lobe } = moire(a0, s, t);
+            const a = a0 + (0.012 + 0.03 * lobe) * g1;
+            // the band's edges stay put (ish); its inside writhes
+            const edge = Math.sin(Math.PI * s);
+            const rr = IN + s * (OUT - IN) + (OUT - IN) * (0.04 + 0.2 * edge * lobe) * g2;
+            const i = c * (ROWS + 1) + r;
+            px[i] = CX + Math.cos(a) * rr;
+            py[i] = CY + Math.sin(a) * rr;
+          }
+        // each triangle opens to the size the moiré sets where it sits
+        let d = "";
+        for (let c = 0; c < COLS; c++)
+          for (let r = 0; r < ROWS; r++) {
+            const i00 = c * (ROWS + 1) + r;
+            const i01 = i00 + 1;
+            const i10 = i00 + ROWS + 1;
+            const i11 = i10 + 1;
+            for (const tri of [
+              [i00, i10, i11],
+              [i00, i11, i01],
+            ]) {
+              const a = ((c + 0.5) / COLS) * TAU;
+              const s = (r + (tri[2] === i11 ? 0.35 : 0.65)) / ROWS;
+              const { m, lobe } = moire(a, s, t);
+              const v = m * (0.35 + 0.65 * lobe) + 0.25 * (lobe - 0.5);
+              const k = smooth(0.18, 0.55, v);
+              if (k <= 0.02) continue;
+              const mx = (px[tri[0]] + px[tri[1]] + px[tri[2]]) / 3;
+              const my = (py[tri[0]] + py[tri[1]] + py[tri[2]]) / 3;
+              // while the wyrm is up the mesh closes round it
+              const f = Math.min(1.08, k * 1.1) * (1 - 0.92 * L.q);
+              if (f <= 0.02) continue;
+              d += "M";
+              for (let j = 0; j < 3; j++) {
+                const q = tri[j];
+                d += `${(mx + (px[q] - mx) * f).toFixed(2)} ${(my + (py[q] - my) * f).toFixed(2)}${j < 2 ? "L" : "Z"}`;
+              }
             }
           }
-        }
-      cut.current?.setAttribute("d", d);
+        cut.current?.setAttribute("d", d);
+      }
       // the wyrm: surfaces (grows across the band, with a flicker), laps, sinks
       const flick = L.up > 0 && L.up < 0.98 ? 0.75 + Math.random() * 0.5 : 1;
       const sy = Math.min(1.2, L.up * flick);
@@ -136,10 +171,10 @@ export function useRingMesh(on: boolean): MeshRefs {
         g?.setAttribute("transform", pose);
         g?.setAttribute("display", on);
       }
-      // its trail: a thin cut along the band behind the head, longest mid-lap, gone by the end
+      // its trail: a thin cut along the band behind the head, longest mid-lap, gone by the end (none in the load-in)
       const tr = wyrmTrail.current;
       if (tr) {
-        const len = 1.6 * Math.sin(Math.PI * L.run) * L.up;
+        const len = loading ? 0 : 1.6 * Math.sin(Math.PI * L.run) * L.up;
         if (len > 0.02) {
           // the head's slit sits at the bottom of the ring (90°) turned by deg; the trail runs back from there
           const a1 = Math.PI / 2 + (L.deg * Math.PI) / 180;
@@ -151,12 +186,12 @@ export function useRingMesh(on: boolean): MeshRefs {
           tr.removeAttribute("display");
         } else tr.setAttribute("display", "none");
       }
-      // eyes on the lobes' crests
+      // eyes on the lobes' crests (none in the load-in)
       for (let e = 0; e < EYES; e++) {
         // where sin(EYES a - 0.35 t + ...) = 1
         const a = (Math.PI / 2 + 0.35 * t - 1.2 * Math.sin(0.17 * t) + e * TAU) / EYES;
         const { m } = moire(a, 0.5, t);
-        const open = smooth(-0.2, 0.6, m + 0.3 * Math.sin(t * 0.8 + e * 2.1));
+        const open = loading ? 0 : smooth(-0.2, 0.6, m + 0.3 * Math.sin(t * 0.8 + e * 2.1));
         const blink = Math.sin(t * 1.3 + e * 4.7) > 0.97 ? 0.12 : 1;
         const rr = (IN + OUT) / 2;
         const x = CX + Math.cos(a) * rr;
@@ -188,14 +223,16 @@ export function useRingMesh(on: boolean): MeshRefs {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [on]);
-  return { cut, eyeCuts, eyes, wyrmCut, wyrmTrail, wyrmEye };
+  }, [on, intro]);
+  return { cut, eyeCuts, eyes, wyrmCut, wyrmTrail, wyrmEye, cover, reveal, intro: loadIn };
 }
 
-/** in the mask: the mesh's open triangles and the eyes' sockets */
+/** in the mask: the load-in's cover and reveal, then the mesh's open triangles and the eyes' sockets */
 export function MeshCutout({ s }: { s: MeshRefs }) {
   return (
     <>
+      <rect ref={s.cover} x={-10} y={-10} width={230} height={240} fill="black" display={s.intro ? "inline" : "none"} />
+      <circle ref={s.reveal} cx={CX} cy={CY} r={RR} fill="none" stroke="white" strokeWidth={OUT - IN + 1} strokeLinecap="butt" display="none" />
       <path ref={s.cut} fill="black" />
       {Array.from({ length: EYES }, (_, e) => (
         <circle key={e} ref={(el) => { s.eyeCuts.current[e] = el; }} r={0} fill="black" />

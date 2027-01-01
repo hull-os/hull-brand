@@ -9,7 +9,7 @@ import * as React from "react";
 import { MeshCutout, MeshHead, useRingMesh, type MeshRefs } from "./ringMesh";
 
 export type RingHead<S = unknown> = {
-  use: (on: boolean) => S;
+  use: (on: boolean, intro?: boolean) => S;
   Cutout: (p: { s: S }) => React.ReactElement | null;
   Head: (p: { s: S }) => React.ReactElement | null;
 };

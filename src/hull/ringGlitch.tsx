@@ -4,8 +4,11 @@
  * where it was and drawn moved, sometimes with a faint ghost) and small blocks drop out of it; then it is whole again.
  * Each frame hits the ring, the trine or both; sometimes one tear runs through both at once. Coordinates are the ring
  * and trine paths' own (the ring's centre (105, 207.12), band radius 61.7 to 77.15; the trine's corners below).
+ * On load, with `materialize`, the trine (the triangle) comes in the same way: its bands are cut out, then jump in from
+ * the side one by one and settle (materializeFrame). The ring's load-in is the mesh head's lap (ringMesh.tsx).
  */
 import * as React from "react";
+import { MATERIALIZE_MS, bandAt, bandPlans, type BandPlan } from "./materialize";
 
 export type GlitchSlice = { y: number; h: number; dx: number; ghost: number };
 export type GlitchBlock = { x: number; y: number; w: number; h: number };
@@ -79,12 +82,41 @@ function frame(): GlitchFrame {
   return { ring: ringPart(), trine: trinePart() };
 }
 
-/** The glitch's current frame: empty between bursts. */
-export function useRingGlitch(on: boolean): GlitchFrame {
-  const [f, setF] = React.useState<GlitchFrame>(EMPTY);
+/** the trine's materialize on load (materialize.ts): its bands, down the triangle's height */
+const BANDS = 20;
+
+type Band = BandPlan & { y: number; h: number };
+
+/** the trine's bands for one materialize: each band's plan, placed down the triangle */
+function trineBands(): Band[] {
+  const h = (TRI_Y[1] - TRI_Y[0]) / BANDS;
+  return bandPlans(BANDS).map((plan, i) => ({ ...plan, y: TRI_Y[0] + i * h, h }));
+}
+
+/** the trine at progress p (0 to 1) of its materialize: a band not yet in is cut out; a band settling is drawn jumped in
+ * from the side, the jump shrinking to nothing as it lands. The cut bands overlap a little, so no seam shows. */
+function materializeFrame(bands: Band[], p: number): GlitchPart {
+  const slices: GlitchSlice[] = [];
+  const blocks: GlitchBlock[] = [];
+  for (const b of bands) {
+    const s = bandAt(b, p);
+    if (s.waiting) blocks.push({ x: -5, y: b.y - 0.5, w: 220, h: b.h + 1 });
+    else if (s.dx !== 0) slices.push({ y: b.y, h: b.h, dx: s.dx, ghost: Math.random() < 0.35 ? rnd(-4, 4) : 0 });
+  }
+  return { slices, blocks };
+}
+
+const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+/** The glitch's current frame: empty between bursts. With `materialize`, the trine first comes in on load (materializeFrame),
+ * and the bursts start after it. Reduced motion: no materialize, no bursts. */
+export function useRingGlitch(on: boolean, materialize = false): GlitchFrame {
+  const [bands] = React.useState<Band[]>(() => (materialize ? trineBands() : []));
+  const [f, setF] = React.useState<GlitchFrame>(() =>
+    materialize && on && !reducedMotion() ? { ring: NONE, trine: materializeFrame(bands, 0) } : EMPTY,
+  );
   React.useEffect(() => {
-    const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    if (!on || reduced) return setF(EMPTY);
+    if (!on || reducedMotion()) return setF(EMPTY);
     let t = 0;
     const burst = () => {
       let left = Math.floor(rnd(3, 12));
@@ -99,7 +131,22 @@ export function useRingGlitch(on: boolean): GlitchFrame {
       };
       next();
     };
-    t = window.setTimeout(burst, rnd(600, 2000));
+    if (materialize) {
+      const start = performance.now();
+      const step = () => {
+        const p = (performance.now() - start) / MATERIALIZE_MS;
+        if (p >= 1) {
+          setF(EMPTY);
+          t = window.setTimeout(burst, rnd(900, 4200));
+          return;
+        }
+        setF({ ring: NONE, trine: materializeFrame(bands, p) });
+        t = window.setTimeout(step, rnd(40, 110));
+      };
+      step();
+    } else {
+      t = window.setTimeout(burst, rnd(600, 2000));
+    }
     return () => window.clearTimeout(t);
   }, [on]);
   return f;

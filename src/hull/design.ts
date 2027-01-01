@@ -13,7 +13,7 @@
  *             along the edges, against the ring's turn) or "none"
  *  - eye:     what opens in the centre (state "pyramid-eye-open"): "hull" (HullEye: the blinking eye) or "none"
  *  - iris:    the eye's iris: "rays" (the classic) or "machine" (irisMachine.tsx: rings turning against each other,
- *             opened by a moiré, a seven-blade aperture for a pupil, a radar sweep, glitches)
+ *             opened by a moiré, a seven-blade aperture for a pupil, glitches)
  *  - space:   "flat" (one drawing) or "sheets" (each piece of the ring and the trine on its own layer, drifting a
  *             little forward and back in 3D)
  *  - ball:    the eyeball round the iris (HullEye): "plain" (the white) or "lens" (ballLens.tsx: see-through layers
